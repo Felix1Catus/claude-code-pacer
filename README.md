@@ -22,19 +22,23 @@ Limit Pacer watches your **5-hour** and **weekly** allowances while you work. It
 - **Every limit Claude Code reports.** Model-specific caps, such as a separate weekly limit for one model, get their own bar, daily share and guard check automatically.
 - **A detail pane** (`/pacer`) with bars, refill times, today's share and token totals by day, project and model family.
 
-**In the Windows dashboard (optional)**
+**In the dashboard (optional, opens in Edge or Chrome)**
 
 - A 5-hour ring and a weekly meter, both with plain-language explanations.
 - Today's share of the week, the time you're clear, and a chart of the current 5-hour window.
 - **Where your use went:** pick everything, one project or one session, for this 5-hour window, today, 7 days or 30 days. See replies, active time, sessions and tokens, plus replies by hour or day.
-- **Projects named the way the Claude desktop app lists them**, including desktop Code-tab sessions, sessions in worktrees and helper agents.
+- **Chat or Claude Code:** how much of your weekly allowance went to Claude Code and how much to chat and other use (an estimate; see [How it works](docs/HOW-IT-WORKS.md#chat-or-claude-code)).
+- **Your own project names.** Give several folders one project name (say `PharmacyAI` and `pharma` as "Pharmacy Ai Agent"). The dashboard spots folders that look like the same project and offers to merge them. The plugin's pane uses the same names.
+- **Sessions named the way the Claude desktop app lists them**, including desktop Code-tab sessions, sessions in worktrees and helper agents.
 - **Models grouped by family** (Fable, Opus, Sonnet, Haiku), with each version listed.
 - **30-day limit history** and **extra usage credits** spent, read from the desktop app's own records.
-- A tray icon showing the 5-hour ring, a guard switch, and notifications.
+- Installable as an app from Edge or Chrome. Run as a Claude desktop artifact, it also gets a tray icon and notifications.
 
 | Where your use went | One project, drilled down | Weekly share, credits and history |
 | --- | --- | --- |
 | ![Usage explorer](docs/screenshots/usage-explorer.png) | ![Project drill-down](docs/screenshots/project-drilldown.png) | ![Weekly share and credits](docs/screenshots/weekly-and-credits.png) |
+
+![Chat or Claude Code, and your project names](docs/screenshots/chat-code-and-projects.png)
 
 _Screenshots use the dashboard's built-in sample data._
 
@@ -59,21 +63,27 @@ claude plugin install limit-pacer@claude-code-pacer --scope user
 
 **Requirements:** Claude Code with plugin (mod) support, on a Pro or Max plan. Usage limits are only reported on those plans. Works on Windows, macOS and Linux.
 
-### The Windows dashboard (optional)
+### The dashboard (optional)
 
-The dashboard is a single page, [`app/limit-pacer.html`](app/limit-pacer.html), built to run as an installable app inside the Claude desktop app, which gives it a window, a tray icon, notifications and read access to your local Claude Code logs.
+1. Open **https://felix1catus.github.io/claude-code-pacer/** in **Microsoft Edge** or **Google Chrome**, or type `/pacer dashboard` in Claude Code.
+2. Click **Pick your .claude folder** and choose the `.claude` folder in your user folder (`C:\Users\<you>\.claude` on Windows, `~/.claude` on a Mac or Linux; on a Mac press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd> in the picker to show hidden folders).
+3. Optional: choose **Install** in the browser's address bar (or **⋯ → Apps → Install**) to get it as a desktop app you can pin.
 
-1. Open the Claude desktop app and start a session in a folder that holds this repository.
-2. Ask: *"Publish app/limit-pacer.html as an artifact with the desktop capability."*
-3. Open the artifact and choose **Install** to add it as a Windows app. Pin it to the taskbar if you like.
+The browser reads the folder on your computer. Nothing is uploaded. It remembers the folder, so next time it opens straight to your figures (at most one **Reconnect** click).
 
-Opened in a plain browser, the page shows sample figures, because it can't read local files there.
+Live limits, the guard switch, desktop session names and the 30-day history come from the plugin, so keep it installed and a Claude Code session open. Firefox and Safari can't open local folders, so they show sample figures.
+
+<details><summary>Run it as a Claude desktop app instead</summary>
+
+Inside the Claude desktop app, ask Claude to publish `app/limit-pacer.html` as an artifact with the desktop capability, then choose **Install**. That version also gets a tray icon and notifications, and reads the desktop app's data directly.
+</details>
 
 ## Use
 
 | Command | What it does |
 | --- | --- |
 | `/pacer` | Open the detail pane |
+| `/pacer dashboard` | Open the dashboard in your browser |
 | `/pacer guard on` / `/pacer guard off` | Turn the pace guard on or off (on by default) |
 | `/pacer band on` / `/pacer band off` | Show or hide the status row above the prompt |
 | `!go <prompt>` | Send one prompt even while the guard is holding |
@@ -88,12 +98,12 @@ In short:
 
 - Limit readings come from Claude Code itself, after each reply.
 - Token figures come from Claude Code's own session logs in `~/.claude/projects`.
-- The plugin writes a small status file, `~/.claude/limit-pacer/live.json`, that the dashboard reads. The dashboard writes `control.json` beside it to switch the guard.
+- The plugin writes a small status file, `~/.claude/limit-pacer/live.json`, that the dashboard reads, plus copies of the Claude desktop app's session names and usage readings. The dashboard writes `control.json` (guard switch) and `projects.json` (your project names) beside it.
 - **Everything stays on your computer.** Nothing is sent anywhere.
 
 ## Privacy
 
-Limit Pacer only reads local files: Claude Code's session logs and, for the dashboard, the Claude desktop app's session list and usage history. It makes no network requests and collects nothing.
+Limit Pacer only reads local files: Claude Code's session logs and the Claude desktop app's session list and usage history. The dashboard page is static; opened from GitHub Pages it reads the folder you pick inside your browser and sends nothing anywhere. It collects nothing.
 
 ## Uninstall
 

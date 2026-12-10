@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Limit Pacer</title>
 <meta name="claude:search" content="A Windows desktop app that explains your Claude Code usage limits in plain language and paces the 5-hour and weekly allowance so it lasts until reset. Pick all use, one project or one session, for the current window, today, 7 days or 30 days, and see replies, active time, sessions and models. Styled like a Windows 11 settings app with a tray icon; also called a usage tracker or rate-limit monitor.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications", "menu-bar"]}</script>
 <style>
 /* VOICE work, said plainly: a Windows 11 utility that talks like a person
@@ -71,6 +73,10 @@ button.row:hover{background:var(--bg)}
 .row .k{grid-column:1/-1;height:4px;border-radius:2px;background:var(--acc);opacity:.75}
 details{font-size:14px}details summary{cursor:pointer;font-weight:600;min-height:32px}
 dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:8px 0 0}dt{font-weight:600}dd{margin:0;color:var(--mute)}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,16em);gap:4px 12px;align-items:center;padding:6px 8px;font-size:14px}
+.prow input{font:inherit;font-size:14px;min-height:34px;padding:4px 8px;border-radius:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;box-sizing:border-box}
+.sug{background:var(--accbg);border-radius:6px;padding:10px 12px;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.sug input{font:inherit;min-height:34px;padding:4px 8px;border-radius:4px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 #gate{max-width:1240px;padding:0 max(3vw,16px)}#gate p{margin:8px 0}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.now{grid-template-columns:minmax(0,1fr)}.ring{max-width:190px;margin:auto}dl{grid-template-columns:minmax(0,1fr)}}
@@ -120,6 +126,14 @@ dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;mar
     <p class="mute" style="margin:6px 0 0" id="histSay">From the desktop app's own readings. Blue is the weekly allowance, grey the 5-hour one.</p>
   </section>
   <section class="card wide">
+    <h2>Chat or Claude Code: where your weekly allowance went</h2>
+    <div class="bar"><div class="seg" id="splitPeriod" role="group" aria-label="Time period for chat and Code">
+      <button data-s="1">Today</button><button data-s="7" aria-pressed="true">7 days</button><button data-s="30">30 days</button></div></div>
+    <div class="meter" style="height:18px;display:flex;overflow:hidden"><i id="splitCode" style="position:static;border-radius:0;background:var(--acc)"></i><i id="splitChat" style="position:static;border-radius:0;background:var(--warn)"></i></div>
+    <p class="say" id="splitSay">Needs the desktop app's readings.</p>
+    <p class="mute" id="splitNote">An estimate. Claude Code keeps a log of every reply, but chat conversations, chat projects and artifacts live on claude.ai, not on your computer. So each time your allowance went up, it counts toward Claude Code if a Code session was replying then, and toward chat and other use if none was.</p>
+  </section>
+  <section class="card wide">
     <h2>How the current 5-hour window has gone</h2>
     <div class="fig"><svg id="burn" role="img" aria-label="Use over the 5-hour window against an even pace"></svg></div>
     <p class="mute" style="margin:6px 0 0">Blue is your use so far. The dashed line is an even pace that lands at 100% right as the allowance refills.</p>
@@ -142,6 +156,13 @@ dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;mar
       <div><h3 id="listTitle">Breakdown</h3><div class="rows" id="list"></div></div>
     </div>
     <p class="mute" id="scanNote" style="margin:12px 0 0"></p>
+  </section>
+  <section class="card wide">
+    <h2>Your projects</h2>
+    <p class="mute">Claude Code names a project after the folder it ran in. When one piece of work spans several folders, or you know it by another name (like a chat project), give those folders the same project name here. The breakdown above, and the plugin's pane, then count them as one.</p>
+    <div id="suggest"></div>
+    <div class="rows" id="projEdit"></div>
+    <datalist id="projNames"></datalist>
   </section>
   <section class="card wide">
     <details>
@@ -244,7 +265,7 @@ function readBig(path) {
 }
 
 async function readLog(path, size) {
-  if (size < 3.5 * 1024 * 1024) { const t = await desktop.fs.readFile(path, 'utf8').catch(() => null); if (t !== null) return t }
+  if (size < 3.5 * 1024 * 1024 || !desktop.childProcess) { const t = await desktop.fs.readFile(path, 'utf8').catch(() => null); if (t !== null) return t }
   return readBig(path)
 }
 
@@ -280,6 +301,10 @@ async function desktopProfiles() {
 
 async function readDesktopRecords() {
   const map = new Map()
+  if (viaBrowser) { // the plugin's copy, since a browser can't open AppData
+    try { const j = JSON.parse(await desktop.fs.readFile('~/.claude/limit-pacer/desktop-sessions.json', 'utf8')); for (const [id, r] of Object.entries(j.sessions || {})) map.set(id, { title: r.title || '', project: projectOf(r.cwd || '', ''), archived: !!r.archived, starred: !!r.starred }) } catch { }
+    records = map; return
+  }
   for (const prof of await desktopProfiles()) {
     const root = `${prof}/claude-code-sessions`
     for (const a of await desktop.fs.readdir(root).catch(() => [])) {
@@ -300,9 +325,10 @@ async function readDesktopRecords() {
 }
 
 async function readPlanHistory() {
-  for (const prof of await desktopProfiles()) {
+  const places = viaBrowser ? ['~/.claude/limit-pacer/desktop-usage-history.json'] : (await desktopProfiles()).map(p => `${p}/plan-usage-history.json`)
+  for (const file of places) {
     try {
-      const j = JSON.parse(await desktop.fs.readFile(`${prof}/plan-usage-history.json`, 'utf8'))
+      const j = JSON.parse(await desktop.fs.readFile(file, 'utf8'))
       if (Array.isArray(j.samples)) { planHistory = j.samples.filter(s => s && typeof s.t === 'number' && s.u).map(s => ({ t: s.t, fh: s.u.fh, sd: s.u.sd, xu: s.u.xu })).sort((a, b) => a.t - b.t); return }
     } catch { }
   }
@@ -335,7 +361,7 @@ async function scanLogs() {
     s.events.sort((a, b) => a.t - b.t)
     // The desktop app's own record names the session and project as its sidebar does.
     const rec = records.get(s.id)
-    return { id: s.id, project: rec?.project || s.project, title: rec?.title || s.customTitle || s.title || 'Untitled session', archived: !!rec?.archived, starred: !!rec?.starred, fromDesktop: !!rec, events: s.events, first: s.events[0].t, last: s.events[s.events.length - 1].t }
+    return { id: s.id, folder: rec?.project || s.project, project: groupOf(rec?.project || s.project), title: rec?.title || s.customTitle || s.title || 'Untitled session', archived: !!rec?.archived, starred: !!rec?.starred, fromDesktop: !!rec, events: s.events, first: s.events[0].t, last: s.events[s.events.length - 1].t }
   }).sort((a, b) => b.last - a.last)
   const nDesk = sessions.filter(s => s.fromDesktop).length
   set('scanNote', `Counted ${sessions.length} sessions from the last 30 days: ${nDesk} from the desktop app (named as in its sidebar) and ${sessions.length - nDesk} from the terminal, helper agents included.` + (skipped ? ` ${skipped} log${skipped > 1 ? 's' : ''} couldn't be read.` : ''))
@@ -344,17 +370,96 @@ async function scanLogs() {
 // ---------- sample, until real data arrives ----------
 function makeSample() {
   const now = Date.now(), reset = now + 2.2 * HOUR, start = reset - 5 * HOUR
-  const projects = [['web-app', 'Fix the checkout form validation'], ['web-app', 'Add dark mode to settings'], ['api-server', 'Speed up the orders query'], ['No folder', 'Rename photos by date'], ['notes', 'Summarise meeting notes']]
+  const projects = [['web-app', 'Fix the checkout form validation'], ['web-app', 'Add dark mode to settings'], ['web-app-api', 'Speed up the orders query'], ['No folder', 'Rename photos by date'], ['notes', 'Summarise meeting notes']]
   let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647
   sessions = projects.map(([project, title], k) => {
     const events = [], begin = now - (k ? k * 1.7 * DAY : 2.5 * HOUR)
     for (let j = 0; j < 30 + k * 8; j++) events.push({ t: Math.min(now, begin + j * (4 + rnd() * 6) * MIN), model: k % 3 ? 'claude-sonnet-5-5' : 'claude-opus-5-5', i: 800, o: 600 + rnd() * 900, cr: 30000 + rnd() * 40000, cw: 2000 })
-    return { id: 'sample-' + k, project, title, events, first: events[0].t, last: events[events.length - 1].t }
+    return { id: 'sample-' + k, folder: project, project: groupOf(project), title, events, first: events[0].t, last: events[events.length - 1].t }
   })
   const pts = [0, 6, 11, 19, 27, 34, 41, 48].map((pct, i) => ({ t: start + i * 21 * MIN, pct }))
   planHistory = Array.from({ length: 240 }, (_, i) => { const t = now - 30 * DAY + i * 3 * HOUR, wk = (i % 56) / 56 * 100; return { t, fh: Math.round((i * 37) % 100 * .8), sd: Math.round(wk), xu: wk > 97 ? 12 + i % 9 : undefined } })
   return { updatedAt: now, guard: true, guardSlack: 5, limits: [{ kind: 'five_hour', percentUsed: 48, resetsAt: new Date(reset).toISOString() }, { kind: 'seven_day', percentUsed: 31, resetsAt: new Date(now + 4.1 * DAY).toISOString() }], burn: { resetsAt: new Date(reset).toISOString(), points: pts } }
 }
+
+// ---------- project names you choose ----------
+let groups = {} // folder project -> your project name
+function groupOf(f) { return groups[f] || f }
+async function loadGroups() {
+  if (sample || !desktop?.fs) return
+  try { const j = JSON.parse(await desktop.fs.readFile('~/.claude/limit-pacer/projects.json', 'utf8')); if (j && typeof j.groups === 'object') groups = j.groups } catch { }
+}
+async function saveGroups() {
+  for (const s of sessions) s.project = groupOf(s.folder)
+  fillScopeSelect(); renderUse(); renderProjects()
+  if (sample || !desktop?.fs) return
+  try {
+    await desktop.fs.mkdir('~/.claude/limit-pacer', { recursive: true }).catch(() => {})
+    await desktop.fs.writeFile('~/.claude/limit-pacer/projects.json', JSON.stringify({ version: 1, groups }, null, 2), 'utf8')
+  } catch (e) { set('sub', `Couldn't save your project names: ${e.message}`) }
+}
+const normName = s => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+function renderProjects() {
+  const folders = new Map()
+  for (const s of sessions) { const x = folders.get(s.folder) || { n: 0, r: 0 }; x.n++; x.r += s.events.length; folders.set(s.folder, x) }
+  $('projNames').innerHTML = [...new Set(Object.values(groups))].map(n => `<option value="${esc(n)}">`).join('')
+  const ed = $('projEdit'); ed.replaceChildren()
+  for (const [f, x] of [...folders].sort((a, b) => b[1].r - a[1].r)) {
+    const row = document.createElement('div'); row.className = 'prow'
+    row.innerHTML = `<div><div>${esc(f)}</div><div class="mute" style="font-size:12px">${x.n} session${x.n > 1 ? 's' : ''} · ${x.r} replies${groups[f] ? ` · counted as ${esc(groups[f])}` : ''}</div></div>`
+    const inp = Object.assign(document.createElement('input'), { placeholder: 'Keep the folder name', value: groups[f] || '' })
+    inp.setAttribute('list', 'projNames'); inp.setAttribute('aria-label', `Project name for ${f}`)
+    inp.addEventListener('change', () => { const v = inp.value.trim(); if (v && v !== f) groups[f] = v; else delete groups[f]; saveGroups() })
+    row.append(inp); ed.append(row)
+  }
+  if (!folders.size) ed.innerHTML = '<span class="mute">No projects yet.</span>'
+  // Folders whose names start the same way are offered as one project.
+  const dismissed = JSON.parse(localStorage.getItem('pacer-not-same') || '[]')
+  const free = [...folders.keys()].filter(f => f !== 'No folder' && !/ drive$/.test(f) && !groups[f])
+  const sug = $('suggest'); sug.replaceChildren(); const used = new Set()
+  for (const a of free) for (const b of free) {
+    if (a >= b || used.has(a) || used.has(b)) continue
+    const na = normName(a), nb = normName(b); let k = 0; while (k < na.length && na[k] === nb[k]) k++
+    const key = [a, b].sort().join('|')
+    if (k < 5 || dismissed.includes(key)) continue
+    used.add(a); used.add(b)
+    const box = document.createElement('div'); box.className = 'sug'
+    box.innerHTML = `<span><b>${esc(a)}</b> and <b>${esc(b)}</b> look like the same project. Count them as</span>`
+    const name = Object.assign(document.createElement('input'), { value: folders.get(a).r >= folders.get(b).r ? a : b }); name.setAttribute('aria-label', 'Project name'); name.setAttribute('list', 'projNames')
+    const yes = Object.assign(document.createElement('button'), { className: 'primary', textContent: 'Count as one' })
+    const no = Object.assign(document.createElement('button'), { textContent: 'Not the same' })
+    yes.onclick = () => { const v = name.value.trim(); if (!v) return; for (const f of [a, b]) if (f !== v) groups[f] = v; else delete groups[f]; saveGroups() }
+    no.onclick = () => { localStorage.setItem('pacer-not-same', JSON.stringify([...dismissed, key])); renderProjects() }
+    box.append(name, yes, no); sug.append(box)
+  }
+}
+
+// ---------- chat or Claude Code ----------
+let splitDays = 7
+function renderSplit() {
+  const now = Date.now(), from = splitDays === 1 ? new Date(new Date(now).toDateString()).getTime() : now - splitDays * DAY
+  const times = sessions.flatMap(s => s.events.map(e => e.t)).sort((a, b) => a - b)
+  const replied = (a, b) => { let lo = 0, hi = times.length; while (lo < hi) { const m = (lo + hi) >> 1; if (times[m] <= a) lo = m + 1; else hi = m } return lo < times.length && times[lo] <= b }
+  let code = 0, chat = 0
+  for (let i = 1; i < planHistory.length; i++) {
+    const a = planHistory[i - 1], b = planHistory[i]
+    if (b.t < from || typeof a.sd !== 'number' || typeof b.sd !== 'number') continue
+    const d = b.sd - a.sd; if (d <= 0) continue // a drop means the week refilled
+    if (replied(a.t, b.t)) code += d; else chat += d
+  }
+  const total = code + chat, label = splitDays === 1 ? 'today' : `in the last ${splitDays} days`
+  $('splitCode').style.width = total ? code / total * 100 + '%' : '0'
+  $('splitChat').style.width = total ? chat / total * 100 + '%' : '0'
+  if (!planHistory.length) { $('splitSay').textContent = 'This needs the usage readings the Claude desktop app keeps.'; return }
+  if (!total) { $('splitSay').textContent = `Your weekly allowance hasn't gone up ${label}.`; return }
+  const pc = Math.round(code / total * 100)
+  $('splitSay').innerHTML = `${label.charAt(0).toUpperCase() + label.slice(1)}, about <b style="color:var(--acc)">${pc}%</b> of the weekly allowance you used went to <b>Claude Code</b> (${Math.round(code)} points) and about <b style="color:var(--warn)">${100 - pc}%</b> to <b>chat and other use</b> (${Math.round(chat)} points).`
+}
+for (const b of $('splitPeriod').querySelectorAll('button')) b.addEventListener('click', () => {
+  splitDays = +b.dataset.s
+  for (const x of $('splitPeriod').querySelectorAll('button')) x.setAttribute('aria-pressed', x === b)
+  renderSplit()
+})
 
 // ---------- right now ----------
 function drawRing(p) {
@@ -417,7 +522,7 @@ function renderNow() {
     $('weekSay').innerHTML = `You've used <b>${Math.round(week.used)}%</b> of this week's allowance. It refills <b>${day} at ${clock(week.reset)}</b>. ` +
       (week.status === 'warn' ? `At this speed it runs out ${dur(week.left - week.out)} early, so aim for about <b>${(week.perHour * 24).toFixed(0)}% a day</b>.` : week.status === 'bad' ? 'It is used up until then.' : `You can use about <b>${(week.perHour * 24).toFixed(0)}% a day</b> and still make it.`)
   }
-  drawBurn(); renderCredits(); drawHist30()
+  drawBurn(); renderCredits(); drawHist30(); renderSplit()
 }
 
 // Extra usage credits, as the desktop app records them (xu: the share spent).
@@ -618,9 +723,9 @@ $('guard').addEventListener('change', e => setGuard(e.target.checked))
 
 function renderAll() {
   const age = Date.now() - live.updatedAt
-  set('sub', sample ? 'Showing sample figures. Install the app to see yours.' : live.limits?.length ? `Allowance last read ${dur(age)} ago${age > 15 * MIN ? ' (it updates while a Claude Code session with the mod is open)' : ''}` : 'No allowance reading yet: it comes from a Claude Code session with the limit-pacer mod.')
+  set('sub', sample ? 'Showing sample figures.' : live.limits?.length ? `Allowance last read ${dur(age)} ago${age > 15 * MIN ? ' (it updates while a Claude Code session with the mod is open)' : ''}` : 'No allowance reading yet: it comes from a Claude Code session with the limit-pacer mod.')
   $('guard').checked = live.guard !== false
-  renderNow(); renderUse(); updateTray()
+  renderNow(); renderUse(); renderProjects(); updateTray()
 }
 
 async function loadLive() {
@@ -628,10 +733,77 @@ async function loadLive() {
   catch (e) { if (!e.message.startsWith('ENOENT')) set('sub', `Can't read the mod's file: ${e.message}`) }
 }
 
+// ---------- in Edge or Chrome: read the .claude folder you pick ----------
+let viaBrowser = false
+function idb(key, val) {
+  return new Promise((res, rej) => {
+    const o = indexedDB.open('limit-pacer', 1)
+    o.onupgradeneeded = () => o.result.createObjectStore('h')
+    o.onerror = () => rej(o.error)
+    o.onsuccess = () => { const st = o.result.transaction('h', val === undefined ? 'readonly' : 'readwrite').objectStore('h'), r = val === undefined ? st.get(key) : st.put(val, key); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }
+  })
+}
+async function askWrite(h) {
+  if (await h.queryPermission({ mode: 'readwrite' }) === 'granted') return
+  if (await h.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('permission to save was not given')
+}
+// The same calls the desktop app offers, over a folder handle: '~/.claude/...' paths only.
+function folderFs(root) {
+  const split = path => { if (path !== '~/.claude' && !path.startsWith('~/.claude/')) throw new Error('ENOENT ' + path); return path.slice(9).split('/').filter(Boolean) }
+  const dir = async (parts, create) => { let h = root; for (const p of parts) h = await h.getDirectoryHandle(p, { create }); return h }
+  const fileOf = async (path, create) => { const parts = split(path); return (await dir(parts.slice(0, -1), create)).getFileHandle(parts[parts.length - 1], { create }) }
+  const wrap = fn => fn().catch(e => { throw e.name === 'NotFoundError' || e.name === 'TypeMismatchError' ? new Error('ENOENT ' + e.message) : e })
+  return {
+    readdir: path => wrap(async () => { const out = []; for await (const [name, e] of (await dir(split(path))).entries()) out.push({ name, isDirectory: e.kind === 'directory', isFile: e.kind === 'file' }); return out }),
+    readFile: path => wrap(async () => (await (await fileOf(path)).getFile()).text()),
+    stat: path => wrap(async () => { const f = await (await fileOf(path)).getFile(); return { mtimeMs: f.lastModified, size: f.size } }),
+    mkdir: path => wrap(async () => { await askWrite(root); await dir(split(path), true) }),
+    writeFile: (path, text) => wrap(async () => { await askWrite(root); const w = await (await fileOf(path, true)).createWritable(); await w.write(text); await w.close() }),
+  }
+}
+async function pickClaudeFolder() {
+  let h = await window.showDirectoryPicker({ id: 'claude-folder', mode: 'read' })
+  const has = async (d, n) => !!(await d.getDirectoryHandle(n).catch(() => null))
+  if (!(await has(h, 'projects'))) {
+    const inner = await h.getDirectoryHandle('.claude').catch(() => null)
+    if (inner && await has(inner, 'projects')) h = inner
+    else throw new Error(`"${h.name}" isn't Claude Code's folder. Pick the folder named .claude inside your user folder.`)
+  }
+  await idb('claude', h).catch(() => {})
+  return h
+}
+async function connectBrowser(h) {
+  $('gate').hidden = true
+  desktop = { fs: folderFs(h) }; viaBrowser = true
+  await runLive('~')
+}
+async function browserGate() {
+  const gate = $('gate'), msg = document.createElement('p'), btn = Object.assign(document.createElement('button'), { className: 'primary' })
+  const note = Object.assign(document.createElement('p'), { className: 'mute' })
+  if (!('showDirectoryPicker' in window)) {
+    msg.textContent = 'Below are sample figures. To see your own, open this page in Microsoft Edge or Google Chrome on a computer: they can read your Claude Code folder without sending anything anywhere.'
+    gate.replaceChildren(msg); gate.hidden = false; return
+  }
+  const saved = await idb('claude').catch(() => null)
+  const go = async h => { try { await connectBrowser(h) } catch (e) { note.textContent = e.message } }
+  if (saved && await saved.queryPermission({ mode: 'read' }) === 'granted') return go(saved)
+  msg.innerHTML = saved ? `Below are sample figures. <b>Reconnect</b> to your <b>.claude</b> folder to see yours.` : 'Below are sample figures. To see <b>your own</b>, pick the folder named <b>.claude</b> in your user folder (on Windows <b>C:\\Users\\<i>you</i>\\.claude</b>; on a Mac press Cmd+Shift+. in the picker to show it). Everything is read on this computer; nothing is uploaded.'
+  btn.textContent = saved ? 'Reconnect' : 'Pick your .claude folder'
+  btn.onclick = async () => {
+    try {
+      if (saved && await saved.requestPermission({ mode: 'read' }) === 'granted') return go(saved)
+      await go(await pickClaudeFolder())
+    } catch (e) { if (e.name !== 'AbortError') note.textContent = e.message }
+  }
+  note.textContent = 'For live limits, the guard switch and desktop session names, install the limit-pacer plugin and keep a Claude Code session open.'
+  gate.replaceChildren(msg, btn, note); gate.hidden = false
+}
+
 async function start() {
   desktop = (await window.claude?.use?.('desktop')) ?? null
-  if (!desktop?.fs) {
-    const gate = $('gate'), state = await desktop?.install?.state()
+  if (!desktop) return browserGate()
+  if (!desktop.fs) {
+    const gate = $('gate'), state = await desktop.install?.state()
     const btn = document.createElement('button'); btn.className = 'primary'
     const offer = s => {
       if (s === 'opened' || s === 'cancelled') return
@@ -643,15 +815,19 @@ async function start() {
     }
     offer(state); return
   }
-  desktop.app.dock.setIcon(appIcon()).catch(() => {})
-  desktop.window.setOptions({ width: 1040, height: 860, minWidth: 380, minHeight: 500 }).catch(() => {})
-  home = (await desktop.os.homedir().catch(() => '')).replace(/\\/g, '/')
+  desktop.app?.dock?.setIcon(appIcon()).catch(() => {})
+  desktop.window?.setOptions({ width: 1040, height: 860, minWidth: 380, minHeight: 500 }).catch(() => {})
+  await runLive((await desktop.os.homedir().catch(() => '')).replace(/\\/g, '/'))
+}
+
+async function runLive(homeDir) {
+  home = homeDir
   set('sub', 'Reading your Claude Code history…')
   live = null; sessions = []
   await loadLive()
   if (!live) live = { updatedAt: Date.now(), guard: true, limits: [], burn: null }
   sample = false; planHistory = []
-  await readPlanHistory(); await readDesktopRecords(); await scanLogs(); fillScopeSelect(); renderAll()
+  await loadGroups(); await readPlanHistory(); await readDesktopRecords(); await scanLogs(); fillScopeSelect(); renderAll()
   setInterval(async () => { await loadLive(); await readPlanHistory(); renderAll() }, 15000)
   setInterval(async () => { await readDesktopRecords(); await scanLogs(); fillScopeSelect(); renderUse() }, 2 * MIN)
 }

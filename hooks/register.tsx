@@ -10,6 +10,7 @@ const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 const GUARD_SLACK = 5 // points ahead of an even pace the 5-hour guard allows
 const BYPASS = '!go '
+const DASHBOARD_URL = 'https://felix1catus.github.io/claude-code-pacer/'
 
 const limits = atom({ plugin: 'limit-pacer', key: 'limits' } as const, [], { shape: 'limits-1' })
 const clock = atom({ plugin: 'limit-pacer', key: 'now' } as const, 0)
@@ -358,6 +359,14 @@ async function scanUsage($: EngineInterface) {
   const models = new Map<string, number>()
   const days = new Map<string, number>()
   const seen = new Set<string>()
+  // Project names chosen in the dashboard: folder name -> project name.
+  let groups: Record<string, string> = {}
+  try {
+    const saved = JSON.parse((await $.fs.read(`${home}/.claude/limit-pacer/projects.json`).catch(() => '')) || '{}')
+    if (saved && typeof saved.groups === 'object' && saved.groups) groups = saved.groups
+  } catch {
+    groups = {}
+  }
 
   for (const folder of await $.fs.list(root).catch(() => [])) {
     if (folder.kind !== 'dir') continue
@@ -398,7 +407,8 @@ async function scanUsage($: EngineInterface) {
         addTally(month, u)
         if (t >= now - 7 * DAY) addTally(week, u)
         if (t >= startToday) addTally(today, u)
-        const p = projectName(row.cwd, folder.name)
+        const folderProject = projectName(row.cwd, folder.name)
+        const p = groups[folderProject] ?? folderProject
         projects.set(p, (projects.get(p) ?? 0) + total)
         const fam = familyOf(String(msg.model ?? 'unknown'))
         models.set(fam, (models.get(fam) ?? 0) + total)
@@ -420,13 +430,51 @@ async function scanUsage($: EngineInterface) {
   await publishLive($)
 }
 
+// The Claude desktop app keeps its session names and usage readings under AppData, which a browser
+// page can't open. Copying the parts the dashboard needs into ~/.claude/limit-pacer lets the
+// dashboard run in a browser with just the .claude folder.
+async function mirrorDesktop($: EngineInterface) {
+  const home = await homeDir($)
+  const dir = await liveDir($)
+  if (!home || !dir) return
+  const base = `${home}/AppData/Local/Claude-Data`
+  const profiles = (await $.fs.list(base).catch(() => [])).filter(d => d.kind === 'dir' && d.name.startsWith('claude_'))
+  const sessions: Record<string, { title: string; cwd: string; archived: boolean; starred: boolean }> = {}
+  let history: string | undefined
+  for (const prof of profiles) {
+    const root = `${base}/${prof.name}`
+    history ??= await $.fs.read(`${root}/plan-usage-history.json`).catch(() => undefined)
+    for (const a of await $.fs.list(`${root}/claude-code-sessions`).catch(() => [])) {
+      if (a.kind !== 'dir') continue
+      for (const b of await $.fs.list(`${root}/claude-code-sessions/${a.name}`).catch(() => [])) {
+        if (b.kind !== 'dir') continue
+        const folder = `${root}/claude-code-sessions/${a.name}/${b.name}`
+        for (const f of await $.fs.list(folder).catch(() => [])) {
+          if (f.kind !== 'file' || !f.name.startsWith('local_') || !f.name.endsWith('.json')) continue
+          let j: any
+          try {
+            j = JSON.parse(await $.fs.read(`${folder}/${f.name}`))
+          } catch {
+            continue
+          }
+          const rec = { title: typeof j?.title === 'string' ? j.title : '', cwd: String(j?.originCwd || j?.cwd || ''), archived: !!j?.isArchived, starred: !!j?.isStarred }
+          for (const id of [j?.cliSessionId, j?.lastAssistantCliSessionId]) if (typeof id === 'string' && id) sessions[id] = rec
+        }
+      }
+    }
+  }
+  if (!profiles.length) return
+  await $.fs.write(`${dir}/desktop-sessions.json`, JSON.stringify({ version: 1, sessions })).catch(() => undefined)
+  if (history) await $.fs.write(`${dir}/desktop-usage-history.json`, history).catch(() => undefined)
+}
+
 function toLimits(raw: readonly { kind: string; percentUsed: number; resetsAt?: string }[]): Limit[] {
   return raw.map(r => ({ kind: r.kind, percentUsed: r.percentUsed, resetsAt: r.resetsAt }))
 }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'pacer', description: 'Limit pacer: open the pane, or "guard on|off", "band on|off"' })
+    await $.command.register({ name: 'pacer', description: 'Limit pacer: open the pane, or "dashboard", "guard on|off", "band on|off"' })
     const savedGuard = await $.store.get('guard').catch(() => undefined)
     await update($, guard, () => savedGuard !== false)
     const savedBand = await $.store.get('bandHidden').catch(() => undefined)
@@ -438,8 +486,12 @@ export const register: Register = on => {
     const usage = await $.session.usage()
     await refresh($, toLimits(usage.rateLimits))
     $.clock.every(MIN, () => void refresh($))
-    $.clock.every(10 * MIN, () => void scanUsage($).catch(() => undefined))
+    $.clock.every(10 * MIN, () => {
+      void scanUsage($).catch(() => undefined)
+      void mirrorDesktop($).catch(() => undefined)
+    })
     void scanUsage($).catch(() => undefined)
+    void mirrorDesktop($).catch(() => undefined)
     void $.ui.open({ id: PANE, title: TITLE })
     return next(e)
   })
@@ -468,9 +520,19 @@ export const register: Register = on => {
       await $.store.set('bandHidden', isHidden)
       return { text: isHidden ? 'The limit row above the prompt is hidden. /pacer band on brings it back.' : 'The limit row above the prompt is back.' }
     }
+    if (arg === 'dashboard') {
+      const { sysname } = await $.session.machine()
+      const argv = /windows|mingw|msys|cygwin|nt/i.test(sysname)
+        ? ['cmd', '/c', 'start', '', DASHBOARD_URL]
+        : /darwin/i.test(sysname)
+          ? ['open', DASHBOARD_URL]
+          : ['xdg-open', DASHBOARD_URL]
+      await $.process.run(argv).catch(() => undefined)
+      return { text: `Opening the dashboard in your browser: ${DASHBOARD_URL}  (Edge or Chrome; pick your .claude folder once and it shows your own figures).` }
+    }
     await $.ui.open({ id: PANE, title: TITLE })
     void scanUsage($).catch(() => undefined)
-    return { text: 'Limit pacer opened. /pacer guard on|off switches the guard; /pacer band on|off shows or hides the row above the prompt.' }
+    return { text: 'Limit pacer opened. /pacer dashboard opens the full dashboard; /pacer guard on|off switches the guard; /pacer band on|off shows or hides the row above the prompt.' }
   })
 
   on('prompt.submit', async ($, e, next) => {

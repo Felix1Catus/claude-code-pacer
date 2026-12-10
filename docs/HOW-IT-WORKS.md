@@ -52,6 +52,24 @@ When more than one applies, the longest wait wins. The message names the limit a
 - Slash commands are never held.
 - Turn the guard off with `/pacer guard off`, or with the dashboard switch.
 
+## Chat or Claude Code
+
+Claude Code logs every reply on your computer, but chat conversations, chat projects and artifacts live on claude.ai. Their token counts aren't stored locally. What *is* stored is the desktop app's own usage readings (`plan-usage-history.json`), taken every few minutes, and they cover everything together.
+
+So the dashboard takes each pair of readings in which the weekly allowance went up and asks: did any Claude Code session reply between them?
+
+- Yes: the increase counts toward **Claude Code**.
+- No: it counts toward **chat and other use** (chat, artifacts, the mobile and web apps).
+
+It's an estimate. A stretch where you used both at once counts as Code, and readings can be a few hours apart while the computer sleeps.
+
+## Your project names
+
+Claude Code names a project after the folder a session started in, and the desktop app groups its sidebar the same way. One piece of work often spans several folders, and chat projects aren't linked to folders at all. So you can give folders a project name of your own:
+
+- In the dashboard's **Your projects** card, type a name next to a folder, or accept a suggestion. Folders whose names start the same way, at least five letters (for example `PharmacyAI` and `pharma`), are offered as one project.
+- Names are saved to `~/.claude/limit-pacer/projects.json` as `{ "groups": { "<folder>": "<project>" } }`. The plugin's pane reads the same file.
+
 ## Alerts
 
 Each alert fires once per window:
@@ -68,8 +86,8 @@ Each alert fires once per window:
 | Limit readings | Claude Code, after each reply |
 | Tokens, models, projects, sessions | Session logs, `~/.claude/projects/<folder>/<session>.jsonl`, including helper agents in `<session>/subagents/` |
 | Session titles | `custom-title` rows in the logs |
-| Desktop project names and titles (dashboard) | The Claude desktop app's session records, matched to logs by session id |
-| 30-day limit history and extra usage credits (dashboard) | The Claude desktop app's `plan-usage-history.json` |
+| Desktop session titles and folders (dashboard) | The Claude desktop app's session records, matched to logs by session id. In a browser: the plugin's copy, `desktop-sessions.json` |
+| 30-day limit history, extra usage credits, chat or Code (dashboard) | The Claude desktop app's `plan-usage-history.json`. In a browser: the plugin's copy |
 
 Replies are counted once, even when a log repeats a reply, by message id and request id.
 
@@ -81,6 +99,9 @@ Replies are counted once, even when a log repeats a reply, by message id and req
 | --- | --- | --- | --- |
 | `~/.claude/limit-pacer/live.json` | plugin | dashboard | latest limits, guard state and hold, daily starting points, burn history, token totals |
 | `~/.claude/limit-pacer/control.json` | dashboard | plugin | `{ "guard": true/false, "at": <time> }` |
+| `~/.claude/limit-pacer/projects.json` | dashboard | plugin, dashboard | your project names for folders |
+| `~/.claude/limit-pacer/desktop-sessions.json` | plugin | dashboard (in a browser) | the desktop app's session titles and folders |
+| `~/.claude/limit-pacer/desktop-usage-history.json` | plugin | dashboard (in a browser) | a copy of the desktop app's usage readings |
 
 The plugin also keeps its own settings (guard on or off, status row shown or hidden, daily starting points) in Claude Code's per-plugin store.
 
@@ -96,7 +117,9 @@ hooks/
 types/
   index.d.ts         types for the plugin's saved state
 app/
-  limit-pacer.html   the Windows dashboard (single file)
+  limit-pacer.html   the dashboard (single file; web page, browser app or Claude desktop artifact)
+  manifest.webmanifest, icon-*.png, icon.svg   lets Edge and Chrome install it as an app
+index.html           sends GitHub Pages visitors to the dashboard
 docs/
   HOW-IT-WORKS.md    this file
   screenshots/
