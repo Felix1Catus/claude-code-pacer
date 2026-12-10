@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Limit Pacer</title>
+<meta name="claude:search" content="A Windows desktop app that explains your Claude Code usage limits in plain language and paces the 5-hour and weekly allowance so it lasts until reset. Pick all use, one project or one session, for the current window, today, 7 days or 30 days, and see replies, active time, sessions and models. Styled like a Windows 11 settings app with a tray icon; also called a usage tracker or rate-limit monitor.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications", "menu-bar"]}</script>
+<style>
+/* VOICE work, said plainly: a Windows 11 utility that talks like a person
+   IDEA a fuel gauge with a trip computer: how much is left, and where it went
+   PICTURE large 5-hour ring with an even-pace tick and a sentence beside it; a burn chart under it
+   COLOUR Mica grey ground, white cards, Windows accent blue, green / amber / red for pace
+   TYPE Segoe UI Variable (system), fallback Segoe UI, system-ui
+   LAYOUT laptop: right-now card wide, weekly beside it, burn chart, then the usage explorer; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#f3f3f3,#202020);--card:light-dark(#fff,#2b2b2b);--line:light-dark(#e5e5e5,#3a3a3a);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#5f5f5f,#b4b4b4);--acc:light-dark(#005fb8,#60cdff);--accbg:light-dark(#e5f1fb,#1f3a4d);--ok:light-dark(#0f7b0f,#6ccb5f);--warn:light-dark(#9d5d00,#fce100);--bad:light-dark(#c42b1c,#ff99a4);--track:light-dark(#e6e6e6,#3d3d3d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:18px max(3vw,16px) 6px;max-width:1240px}
+header h1{font:600 28px/1.1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0}
+header .sub{color:var(--mute);font-size:13px;flex:1 1 220px}
+main{display:grid;gap:12px;padding:8px max(3vw,16px) 28px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);max-width:1240px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px 18px}
+.wide{grid-column:1/-1}
+h2{font:600 16px/1.3 inherit;margin:0 0 10px}
+h3{font:600 14px/1.3 inherit;margin:0 0 8px}
+p{margin:0 0 10px}
+.now{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:20px;align-items:center}
+.ring{position:relative;aspect-ratio:1}.ring svg{width:100%;height:100%}
+.ring .mid{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.big{font:600 clamp(34px,5vw,46px)/1 "Segoe UI Variable Display","Segoe UI",system-ui;font-variant-numeric:tabular-nums}
+.say{font-size:18px;line-height:1.45;margin:0 0 8px}
+.say b{font-weight:600}
+.mute{color:var(--mute);font-size:13px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.pill{display:inline-block;font-weight:600;font-size:13px;padding:2px 10px;border-radius:12px;background:var(--accbg);margin-bottom:8px}
+.meter{height:12px;border-radius:6px;background:var(--track);position:relative;margin:8px 0 6px}
+.meter i{position:absolute;inset:0 auto 0 0;border-radius:6px}
+.meter b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.fig{position:relative;height:200px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px "Segoe UI",system-ui;fill:var(--mute);paint-order:stroke;stroke:var(--card);stroke-width:4px}
+.toggle{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
+.toggle input{appearance:none;width:40px;height:20px;border-radius:10px;border:1px solid var(--mute);position:relative;margin:0;cursor:pointer;flex:none}
+.toggle input::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:var(--mute);transition:left .15s}
+.toggle input:checked{background:var(--acc);border-color:var(--acc)}
+.toggle input:checked::after{left:23px;background:var(--card)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button,select{font:inherit;font-size:14px;min-height:36px;padding:6px 12px;border-radius:4px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.primary{background:var(--acc);color:light-dark(#fff,#000);border-color:var(--acc)}
+select{max-width:100%;font-size:16px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{border:0;border-radius:0}
+.seg button[aria-pressed=true]{background:var(--acc);color:light-dark(#fff,#000)}
+.crumb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;margin-bottom:10px}
+.crumb button{min-height:30px;padding:2px 8px;border:0;background:none;color:var(--acc);text-decoration:underline}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px;margin-bottom:14px}
+.figs div{background:var(--bg);border-radius:6px;padding:10px 12px}
+.figs strong{display:block;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.hist{display:flex;align-items:flex-end;gap:3px;height:110px}
+.hist i{flex:1;background:var(--acc);border-radius:2px 2px 0 0;min-height:2px}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:4px}
+.rows{display:grid;gap:2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;font-size:14px;padding:7px 8px;border-radius:4px;text-align:left;border:0;background:none;width:100%;min-height:44px;color:var(--ink)}
+button.row:hover{background:var(--bg)}
+.row .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .d{grid-column:1/-1;font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .k{grid-column:1/-1;height:4px;border-radius:2px;background:var(--acc);opacity:.75}
+details{font-size:14px}details summary{cursor:pointer;font-weight:600;min-height:32px}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:8px 0 0}dt{font-weight:600}dd{margin:0;color:var(--mute)}
+#gate{max-width:1240px;padding:0 max(3vw,16px)}#gate p{margin:8px 0}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.now{grid-template-columns:minmax(0,1fr)}.ring{max-width:190px;margin:auto}dl{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.toggle input::after{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Limit Pacer</h1>
+  <span class="sub" id="sub">Loading…</span>
+  <label class="toggle"><input type="checkbox" id="guard" checked> Pace guard</label>
+</header>
+<div id="gate" hidden></div>
+<main>
+  <section class="card">
+    <h2>Right now: your 5-hour allowance</h2>
+    <div class="now">
+      <div class="ring"><svg viewBox="0 0 200 200" id="ring" role="img" aria-label="Share of the 5-hour allowance used"></svg>
+        <div class="mid"><span class="big" id="fivePct">–</span><span class="mute">used</span></div></div>
+      <div>
+        <span class="pill" id="fivePill">No reading yet</span>
+        <p class="say" id="fiveSay">Once Claude replies in a session with the limit-pacer mod, this explains where you stand.</p>
+        <p id="fiveTip"></p>
+        <p class="mute" id="fiveGuard"></p>
+      </div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>This week</h2>
+    <span class="pill" id="weekPill">No reading yet</span>
+    <div class="meter"><i id="weekFill"></i><b id="weekMark" hidden></b></div>
+    <p class="mute">The black line is where you'd be if you spread the week evenly.</p>
+    <p id="weekSay"></p>
+    <h3 style="margin-top:14px">Today's share of the week</h3>
+    <div class="meter"><i id="shareFill"></i></div>
+    <p id="shareSay" class="mute">Shows once the mod has seen today's first reading.</p>
+    <div id="otherLimits"></div>
+  </section>
+  <section class="card">
+    <h2>Extra usage credits</h2>
+    <p class="say" id="creditSay">No extra usage recorded.</p>
+    <p class="mute" id="creditNote">Once a limit is used up, Claude can keep going on extra usage credits, if your plan has them. The desktop app records how much of them you've spent, and this shows it.</p>
+  </section>
+  <section class="card">
+    <h2>Your limits over the last 30 days</h2>
+    <div class="fig" style="height:180px"><svg id="hist30" role="img" aria-label="Weekly and 5-hour allowance used over 30 days"></svg></div>
+    <p class="mute" style="margin:6px 0 0" id="histSay">From the desktop app's own readings. Blue is the weekly allowance, grey the 5-hour one.</p>
+  </section>
+  <section class="card wide">
+    <h2>How the current 5-hour window has gone</h2>
+    <div class="fig"><svg id="burn" role="img" aria-label="Use over the 5-hour window against an even pace"></svg></div>
+    <p class="mute" style="margin:6px 0 0">Blue is your use so far. The dashed line is an even pace that lands at 100% right as the allowance refills.</p>
+  </section>
+  <section class="card wide">
+    <h2>Where your use went</h2>
+    <div class="bar">
+      <label for="scope" class="mute">Show</label>
+      <select id="scope"><option value="all">Everything</option></select>
+      <div class="seg" id="period" role="group" aria-label="Time period">
+        <button data-p="window">This 5-hour window</button><button data-p="today" aria-pressed="true">Today</button><button data-p="7d">7 days</button><button data-p="30d">30 days</button>
+      </div>
+    </div>
+    <div class="crumb" id="crumb"></div>
+    <p class="say" id="scopeSay"></p>
+    <div class="figs" id="figs"></div>
+    <div class="cols">
+      <div><h3 id="histTitle">When</h3><div class="hist" id="hist"></div><div class="axis" id="axis"></div>
+        <h3 style="margin-top:18px">Models (Fable, Opus, Sonnet, Haiku)</h3><div class="rows" id="models"></div></div>
+      <div><h3 id="listTitle">Breakdown</h3><div class="rows" id="list"></div></div>
+    </div>
+    <p class="mute" id="scanNote" style="margin:12px 0 0"></p>
+  </section>
+  <section class="card wide">
+    <details>
+      <summary>What these words mean</summary>
+      <dl>
+        <dt>5-hour allowance</dt><dd>Claude lets you use a set amount in any 5-hour stretch. It refills completely when the timer runs out.</dd>
+        <dt>Weekly allowance</dt><dd>A second, bigger cap that refills once a week. Both need room for Claude to keep working.</dd>
+        <dt>Even pace</dt><dd>Using the allowance at a steady speed so it runs out exactly when it refills. Below even pace means you'll have some left over.</dd>
+        <dt>Pace guard</dt><dd>New prompts wait while you're more than 5 points ahead of even pace on the 5-hour allowance, or once you've used today's share of the weekly one. Start a prompt with !go to send it anyway.</dd>
+        <dt>Today's share</dt><dd>What was left of the weekly allowance this morning, split evenly over the days until it refills. Staying inside it each day means the week never runs out.</dd>
+        <dt>Extra usage credits</dt><dd>Credits that let Claude keep working after a limit is used up. The desktop app records the share of them you've spent.</dd>
+        <dt>Session</dt><dd>One conversation in Claude Code, in the terminal or the desktop app's Code tab, named as it is in the app's sidebar. Work done by helper agents inside it counts toward it.</dd>
+        <dt>No folder</dt><dd>Desktop sessions started without picking a project folder.</dd>
+        <dt>Reply</dt><dd>One answer from Claude. A single prompt can produce several replies while Claude works through tools.</dd>
+        <dt>Tokens</dt><dd>The pieces of text Claude reads and writes, roughly three quarters of a word each. Re-reading earlier conversation (cached) counts too, but costs much less of your allowance.</dd>
+        <dt>Active time</dt><dd>Time Claude was replying, counting gaps under 10 minutes as one stretch of work.</dd>
+      </dl>
+    </details>
+  </section>
+</main>
+<script>
+{
+const HOUR = 3600000, MIN = 60000, DAY = 24 * HOUR
+const $ = id => document.getElementById(id)
+const set = (id, t) => { $(id).textContent = t }
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const dur = ms => { const m = Math.max(0, Math.round(ms / MIN)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mm = m % 60; return d ? `${d} day${d > 1 ? 's' : ''} ${h} h` : h ? `${h} h ${mm} min` : `${mm} min` }
+const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const when = t => { const d = new Date(t).toDateString(); return d === new Date().toDateString() ? `today ${clock(t)}` : d === new Date(Date.now() - DAY).toDateString() ? `yesterday ${clock(t)}` : new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ' ' + clock(t) }
+const num = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' B' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' k' : String(Math.round(n))
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim()
+const WIN = { five_hour: 5 * HOUR, seven_day: 7 * DAY }
+const tot = e => e.i + e.o + e.cr + e.cw
+
+function pace(l, now) {
+  if (!l || !l.resetsAt || !WIN[l.kind]) return null
+  const w = WIN[l.kind], reset = Date.parse(l.resetsAt), left = Math.min(w, Math.max(0, reset - now)), el = w - left, used = l.percentUsed
+  const rate = el > MIN ? used / el : 0, out = rate > 0 ? Math.max(0, 100 - used) / rate : null
+  const status = used >= 100 ? 'bad' : out !== null && out < left ? 'warn' : 'ok'
+  return { used, ideal: el / w * 100, left, el, w, reset, start: reset - w, perHour: left > 0 ? Math.max(0, 100 - used) / (left / HOUR) : 0, out, status }
+}
+
+let desktop = null, live = null, sample = false, home = ''
+const files = new Map() // path -> { mtime, size, sessionId, part }
+let sessions = [], scope = 'all', period = 'today', skipped = 0
+
+// ---------- reading Claude Code's own logs (terminal and desktop sessions) ----------
+function projectOf(cwd, folder) {
+  const p = (cwd || '').replace(/\\/g, '/')
+  if (/\/scratch-workspaces\//i.test(p) || /scratch-workspaces/i.test(folder)) return 'No folder'
+  // A desktop session in its own worktree belongs to the repository that holds it.
+  const wt = p.match(/^(.*?)\/\.claude\/worktrees\/[^/]+/i)
+  const parts = (wt ? wt[1] : p).split('/').filter(Boolean)
+  const name = parts.pop()
+  if (name && /^[a-z]:$/i.test(name)) return `${name.toUpperCase()} drive`
+  return name || folder.replace(/^[A-Z]--/, '').split('-').filter(Boolean).pop() || folder
+}
+
+// Opus, Sonnet, Haiku, Fable and so on, from a model id.
+function familyOf(model) {
+  const m = /claude-([a-z]+)/i.exec(model || '')
+  return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : (model || 'Unknown')
+}
+
+// One log file's part of a session: its replies, title and folder.
+function parsePart(text, folder) {
+  const part = { project: '', title: '', customTitle: '', events: [] }
+  const seen = new Set()
+  for (const line of text.split('\n')) {
+    if (!line || line[0] !== '{') continue
+    let r; try { r = JSON.parse(line) } catch { continue }
+    if (r.cwd && !part.project) part.project = projectOf(r.cwd, folder)
+    if (r.type === 'custom-title' && r.customTitle) part.customTitle = r.customTitle
+    if (r.type === 'summary' && r.summary && !part.title) part.title = r.summary
+    if (r.type === 'user' && !part.title && typeof r.message?.content === 'string') {
+      const t = r.message.content.trim(); if (t && !t.startsWith('<') && !t.startsWith('/')) part.title = t.replace(/\s+/g, ' ').slice(0, 90)
+    }
+    const u = r.message?.usage
+    if (r.type !== 'assistant' || !u) continue
+    const model = r.message.model; if (!model || model === '<synthetic>') continue
+    const key = `${r.message.id}:${r.requestId}`; if (seen.has(key)) continue; seen.add(key)
+    const t = Date.parse(r.timestamp); if (!Number.isFinite(t)) continue
+    part.events.push({ key, t, model, i: u.input_tokens || 0, o: u.output_tokens || 0, cr: u.cache_read_input_tokens || 0, cw: u.cache_creation_input_tokens || 0 })
+  }
+  if (!part.project) part.project = projectOf('', folder)
+  return part
+}
+
+// Big logs go past what one read takes: pull just the lines that matter through PowerShell.
+function readBig(path) {
+  return new Promise(resolve => {
+    const full = path.replace(/^~/, home).replace(/\//g, '\\').replace(/'/g, "''")
+    const cmd = `Select-String -LiteralPath '${full}' -SimpleMatch -Pattern '"usage"','"custom-title"','"cwd"' | ForEach-Object { $_.Line }`
+    const ps = desktop.childProcess.spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd])
+    let out = ''
+    ps.stdout.on('data', c => { out += c })
+    ps.on('error', () => resolve(null))
+    ps.on('close', code => resolve(code === 0 ? out : out || null))
+  })
+}
+
+async function readLog(path, size) {
+  if (size < 3.5 * 1024 * 1024) { const t = await desktop.fs.readFile(path, 'utf8').catch(() => null); if (t !== null) return t }
+  return readBig(path)
+}
+
+async function listLogs(root) {
+  const since = Date.now() - 31 * DAY, out = []
+  const dirs = await desktop.fs.readdir(root).catch(() => [])
+  for (const d of dirs) {
+    if (!d.isDirectory) continue
+    const base = `${root}/${d.name}`
+    for (const f of await desktop.fs.readdir(base).catch(() => [])) {
+      if (f.isFile && f.name.endsWith('.jsonl')) out.push({ path: `${base}/${f.name}`, folder: d.name, sessionId: f.name.slice(0, -6) })
+      else if (f.isDirectory) {
+        // A session's helper agents keep their own logs in <session>/subagents.
+        for (const a of await desktop.fs.readdir(`${base}/${f.name}/subagents`).catch(() => []))
+          if (a.isFile && a.name.endsWith('.jsonl')) out.push({ path: `${base}/${f.name}/subagents/${a.name}`, folder: d.name, sessionId: f.name, isAgent: true })
+      }
+    }
+  }
+  const kept = []
+  for (const f of out) { const st = await desktop.fs.stat(f.path).catch(() => null); if (st && st.mtimeMs >= since) kept.push({ ...f, mtime: st.mtimeMs, size: st.size }) }
+  return kept
+}
+
+// ---------- the desktop app's own records: sidebar titles and projects, and its usage readings ----------
+let records = new Map() // log session id -> { title, project, archived, starred }
+let planHistory = []    // { t, fh, sd, xu }
+
+async function desktopProfiles() {
+  const base = `${home}/AppData/Local/Claude-Data`
+  const dirs = await desktop.fs.readdir(base).catch(() => [])
+  return dirs.filter(d => d.isDirectory && d.name.startsWith('claude_')).map(d => `${base}/${d.name}`)
+}
+
+async function readDesktopRecords() {
+  const map = new Map()
+  for (const prof of await desktopProfiles()) {
+    const root = `${prof}/claude-code-sessions`
+    for (const a of await desktop.fs.readdir(root).catch(() => [])) {
+      if (!a.isDirectory) continue
+      for (const b of await desktop.fs.readdir(`${root}/${a.name}`).catch(() => [])) {
+        if (!b.isDirectory) continue
+        const dir = `${root}/${a.name}/${b.name}`
+        for (const f of await desktop.fs.readdir(dir).catch(() => [])) {
+          if (!f.isFile || !f.name.startsWith('local_') || !f.name.endsWith('.json')) continue
+          let j; try { j = JSON.parse(await desktop.fs.readFile(`${dir}/${f.name}`, 'utf8')) } catch { continue }
+          const rec = { title: typeof j.title === 'string' ? j.title : '', project: projectOf(j.originCwd || j.cwd || '', ''), archived: !!j.isArchived, starred: !!j.isStarred }
+          for (const id of [j.cliSessionId, j.lastAssistantCliSessionId]) if (typeof id === 'string' && id) map.set(id, rec)
+        }
+      }
+    }
+  }
+  records = map
+}
+
+async function readPlanHistory() {
+  for (const prof of await desktopProfiles()) {
+    try {
+      const j = JSON.parse(await desktop.fs.readFile(`${prof}/plan-usage-history.json`, 'utf8'))
+      if (Array.isArray(j.samples)) { planHistory = j.samples.filter(s => s && typeof s.t === 'number' && s.u).map(s => ({ t: s.t, fh: s.u.fh, sd: s.u.sd, xu: s.u.xu })).sort((a, b) => a.t - b.t); return }
+    } catch { }
+  }
+}
+
+async function scanLogs() {
+  const list = await listLogs('~/.claude/projects')
+  const keep = new Set(); skipped = 0
+  let done = 0
+  for (const f of list) {
+    keep.add(f.path)
+    const old = files.get(f.path)
+    if (old && old.mtime === f.mtime && old.size === f.size) continue
+    if (++done % 10 === 0) set('sub', `Reading your Claude Code history… ${done} logs`)
+    const text = await readLog(f.path, f.size)
+    if (text === null) { skipped++; continue }
+    files.set(f.path, { mtime: f.mtime, size: f.size, sessionId: f.sessionId, isAgent: !!f.isAgent, part: parsePart(text, f.folder) })
+  }
+  for (const p of [...files.keys()]) if (!keep.has(p)) files.delete(p)
+  // Fold every part (the main log and its helper agents) into one session.
+  const byId = new Map()
+  for (const f of files.values()) {
+    const s = byId.get(f.sessionId) || { id: f.sessionId, project: '', title: '', customTitle: '', events: [], keys: new Set() }
+    if (!f.isAgent || !s.project) s.project = f.part.project || s.project
+    if (!f.isAgent) { s.title = f.part.title || s.title; s.customTitle = f.part.customTitle || s.customTitle }
+    for (const e of f.part.events) if (!s.keys.has(e.key)) { s.keys.add(e.key); s.events.push(e) }
+    byId.set(f.sessionId, s)
+  }
+  sessions = [...byId.values()].filter(s => s.events.length).map(s => {
+    s.events.sort((a, b) => a.t - b.t)
+    // The desktop app's own record names the session and project as its sidebar does.
+    const rec = records.get(s.id)
+    return { id: s.id, project: rec?.project || s.project, title: rec?.title || s.customTitle || s.title || 'Untitled session', archived: !!rec?.archived, starred: !!rec?.starred, fromDesktop: !!rec, events: s.events, first: s.events[0].t, last: s.events[s.events.length - 1].t }
+  }).sort((a, b) => b.last - a.last)
+  const nDesk = sessions.filter(s => s.fromDesktop).length
+  set('scanNote', `Counted ${sessions.length} sessions from the last 30 days: ${nDesk} from the desktop app (named as in its sidebar) and ${sessions.length - nDesk} from the terminal, helper agents included.` + (skipped ? ` ${skipped} log${skipped > 1 ? 's' : ''} couldn't be read.` : ''))
+}
+
+// ---------- sample, until real data arrives ----------
+function makeSample() {
+  const now = Date.now(), reset = now + 2.2 * HOUR, start = reset - 5 * HOUR
+  const projects = [['web-app', 'Fix the checkout form validation'], ['web-app', 'Add dark mode to settings'], ['api-server', 'Speed up the orders query'], ['No folder', 'Rename photos by date'], ['notes', 'Summarise meeting notes']]
+  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647
+  sessions = projects.map(([project, title], k) => {
+    const events = [], begin = now - (k ? k * 1.7 * DAY : 2.5 * HOUR)
+    for (let j = 0; j < 30 + k * 8; j++) events.push({ t: Math.min(now, begin + j * (4 + rnd() * 6) * MIN), model: k % 3 ? 'claude-sonnet-5-5' : 'claude-opus-5-5', i: 800, o: 600 + rnd() * 900, cr: 30000 + rnd() * 40000, cw: 2000 })
+    return { id: 'sample-' + k, project, title, events, first: events[0].t, last: events[events.length - 1].t }
+  })
+  const pts = [0, 6, 11, 19, 27, 34, 41, 48].map((pct, i) => ({ t: start + i * 21 * MIN, pct }))
+  planHistory = Array.from({ length: 240 }, (_, i) => { const t = now - 30 * DAY + i * 3 * HOUR, wk = (i % 56) / 56 * 100; return { t, fh: Math.round((i * 37) % 100 * .8), sd: Math.round(wk), xu: wk > 97 ? 12 + i % 9 : undefined } })
+  return { updatedAt: now, guard: true, guardSlack: 5, limits: [{ kind: 'five_hour', percentUsed: 48, resetsAt: new Date(reset).toISOString() }, { kind: 'seven_day', percentUsed: 31, resetsAt: new Date(now + 4.1 * DAY).toISOString() }], burn: { resetsAt: new Date(reset).toISOString(), points: pts } }
+}
+
+// ---------- right now ----------
+function drawRing(p) {
+  const r = 84, c = 2 * Math.PI * r, used = p ? Math.min(100, p.used) : 0, col = p ? css('--' + p.status) : css('--track')
+  const a = p ? p.ideal / 100 * 2 * Math.PI - Math.PI / 2 : 0
+  const tick = p ? `<line x1="${100 + 70 * Math.cos(a)}" y1="${100 + 70 * Math.sin(a)}" x2="${100 + 98 * Math.cos(a)}" y2="${100 + 98 * Math.sin(a)}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>` : ''
+  $('ring').innerHTML = `<circle cx="100" cy="100" r="${r}" fill="none" stroke="var(--track)" stroke-width="16"/><circle cx="100" cy="100" r="${r}" fill="none" stroke="${col}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${c * used / 100} ${c}" transform="rotate(-90 100 100)"/>${tick}`
+}
+
+function renderNow() {
+  const now = Date.now(), five = pace(live.limits?.find(l => l.kind === 'five_hour'), now), week = pace(live.limits?.find(l => l.kind === 'seven_day'), now)
+  drawRing(five)
+  if (five) {
+    set('fivePct', `${Math.round(five.used)}%`)
+    const gap = Math.round(five.used - five.ideal)
+    const pill = $('fivePill'); pill.className = 'pill ' + five.status
+    pill.textContent = five.status === 'ok' ? 'On track' : five.status === 'warn' ? 'Going too fast' : 'Used up'
+    const lead = `You've used <b>${Math.round(five.used)}%</b> of your 5-hour allowance. It refills at <b>${clock(five.reset)}</b>, in ${dur(five.left)}.`
+    const tail = five.status === 'bad' ? ` It's used up, so Claude will wait until then.`
+      : five.status === 'warn' ? ` That's ${gap > 0 ? gap + ' points ahead of' : 'faster than'} an even pace: at this speed it runs out around <b>${clock(now + five.out)}</b>, ${dur(five.left - five.out)} early.`
+      : gap < -2 ? ` You're ${-gap} points under an even pace, so it should last with room to spare.` : ` You're right about on an even pace.`
+    $('fiveSay').innerHTML = lead + tail
+    const inWin = sessions.reduce((a, s) => a + s.events.filter(e => e.t >= five.start && e.t <= now).length, 0)
+    const perReply = inWin && five.used > 0 ? five.used / inWin : 0
+    $('fiveTip').innerHTML = five.status === 'bad' ? '' : `To make it last, keep to about <b>${five.perHour.toFixed(0)}% an hour</b>` + (perReply ? `. That's roughly <b>${Math.max(1, Math.round(five.perHour / perReply))} replies an hour</b> at the size yours have been this window.` : '.')
+  }
+  const hold = live.hold && live.hold.until > now ? live.hold : null
+  set('fiveGuard', live.guard === false ? 'Pace guard is off: nothing stops you going faster.'
+    : hold ? `Pace guard is holding new prompts until about ${clock(hold.until)}: ${hold.reason}. Start a prompt with !go to send it anyway.`
+    : 'Pace guard is on: it pauses new prompts if you get more than 5 points ahead on the 5-hour allowance, or past today\'s share of the week.')
+
+  // Today's share of the week: what was left this morning, split over the days until it refills.
+  const wl = live.limits?.find(l => l.kind === 'seven_day'), ds = live.dayStart?.seven_day
+  if (week && wl) {
+    const todayKey = (() => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+    const morning = new Date(new Date(now).toDateString()).getTime()
+    let startPct = ds && ds.day === todayKey ? ds.pct : null
+    if (startPct === null) { const first = planHistory.find(s => s.t >= morning && typeof s.sd === 'number'); startPct = first ? first.sd : week.used }
+    const daysLeft = Math.max(1, (week.reset - morning) / DAY), share = Math.max(0, 100 - startPct) / daysLeft, usedToday = Math.max(0, week.used - startPct)
+    const frac = share > 0 ? usedToday / share : 1
+    $('shareFill').style.width = Math.min(100, frac * 100) + '%'
+    $('shareFill').style.background = css(frac > 1 ? '--bad' : frac > .8 ? '--warn' : '--ok')
+    const left = Math.max(0, share - usedToday)
+    $('shareSay').innerHTML = frac > 1
+      ? `You've used <b>${usedToday.toFixed(1)}%</b> of the week today, past today's share of <b>${share.toFixed(1)}%</b>. Easing off until midnight keeps the week from running out.`
+      : `Today you can use about <b>${share.toFixed(1)}%</b> of the week. You've used <b>${usedToday.toFixed(1)}%</b>, so <b>${left.toFixed(1)}%</b> is left for today. A new share starts at midnight.`
+  }
+  // Any other limit Claude reports, such as a model's own weekly cap.
+  const others = (live.limits || []).filter(l => l.kind !== 'five_hour' && l.kind !== 'seven_day')
+  $('otherLimits').innerHTML = others.map(l => {
+    const name = l.kind.replace(/^five_hour/, '5-hour').replace(/^seven_day/, 'Weekly').replace(/_/g, ' ')
+    return `<p style="margin:10px 0 0"><b>${esc(name)}</b>: ${esc(Math.round(l.percentUsed))}% used${l.resetsAt ? `, refills ${esc(when(Date.parse(l.resetsAt)))}` : ''}.</p>`
+  }).join('')
+  if (week) {
+    const pill = $('weekPill'); pill.className = 'pill ' + week.status
+    pill.textContent = week.status === 'ok' ? 'On track' : week.status === 'warn' ? 'Going too fast' : 'Used up'
+    $('weekFill').style.width = Math.min(100, week.used) + '%'; $('weekFill').style.background = css('--' + week.status)
+    $('weekMark').hidden = false; $('weekMark').style.left = `calc(${week.ideal}% - 1px)`
+    const day = new Date(week.reset).toLocaleDateString([], { weekday: 'long' })
+    $('weekSay').innerHTML = `You've used <b>${Math.round(week.used)}%</b> of this week's allowance. It refills <b>${day} at ${clock(week.reset)}</b>. ` +
+      (week.status === 'warn' ? `At this speed it runs out ${dur(week.left - week.out)} early, so aim for about <b>${(week.perHour * 24).toFixed(0)}% a day</b>.` : week.status === 'bad' ? 'It is used up until then.' : `You can use about <b>${(week.perHour * 24).toFixed(0)}% a day</b> and still make it.`)
+  }
+  drawBurn(); renderCredits(); drawHist30()
+}
+
+// Extra usage credits, as the desktop app records them (xu: the share spent).
+function renderCredits() {
+  const withXu = planHistory.filter(s => typeof s.xu === 'number')
+  if (!withXu.length) { $('creditSay').innerHTML = 'You haven\'t used any extra usage credits in the desktop app\'s records.'; return }
+  const last = withXu[withXu.length - 1]
+  const recent = Date.now() - last.t < HOUR && planHistory[planHistory.length - 1] === last
+  $('creditSay').innerHTML = `You've spent about <b>${Math.round(last.xu)}%</b> of your extra usage credits, as of <b>${esc(when(last.t))}</b>.` +
+    (recent ? ' You are using them now, because a limit is used up.' : ' You are back on your plan\'s allowance, so they are not being used now.')
+  const peak = Math.max(...withXu.map(s => s.xu))
+  set('creditNote', `Seen ${withXu.length} times in the last 30 days, highest ${Math.round(peak)}%. Credits are only spent once a 5-hour or weekly limit is used up, so staying on pace keeps them for when you need them.`)
+}
+
+const histSvg = $('hist30')
+function drawHist30() {
+  const W = histSvg.clientWidth, H = histSvg.clientHeight
+  if (!W || !H) return
+  const now = Date.now(), from = now - 30 * DAY
+  const pts = planHistory.filter(s => s.t >= from)
+  if (pts.length < 2) { histSvg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">The desktop app hasn't recorded readings yet.</text>`; return }
+  const m = { l: 36, r: 12, t: 10, b: 24 }, iw = W - m.l - m.r, ih = H - m.t - m.b
+  const x = t => m.l + (t - from) / (now - from) * iw, y = p => m.t + ih - Math.min(100, p) / 100 * ih
+  const line = k => pts.filter(s => typeof s[k] === 'number').map((s, i) => `${i ? 'L' : 'M'}${x(s.t).toFixed(1)},${y(s[k]).toFixed(1)}`).join('')
+  const grid = [0, 50, 100].map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`).join('')
+  const ticks = [30, 20, 10, 0].map(d => `<text x="${x(now - d * DAY)}" y="${H - 6}" text-anchor="${d ? 'middle' : 'end'}">${d ? d + ' days ago' : 'now'}</text>`).join('')
+  const xu = pts.filter(s => typeof s.xu === 'number').map(s => `<circle cx="${x(s.t)}" cy="${y(100)}" r="3" fill="var(--bad)"/>`).join('')
+  histSvg.innerHTML = `${grid}${ticks}<path d="${line('fh')}" fill="none" stroke="var(--mute)" stroke-width="1" opacity=".6"/><path d="${line('sd')}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>${xu}`
+  const topWeek = Math.max(...pts.map(s => s.sd || 0))
+  set('histSay', `From the desktop app's own readings. Blue is the weekly allowance, grey the 5-hour one${xu ? ', red dots are times you were on extra usage credits' : ''}. Highest weekly reading: ${Math.round(topWeek)}%.`)
+}
+const histRo = new ResizeObserver(drawHist30); histRo.observe(histSvg)
+
+const burnSvg = $('burn')
+function drawBurn() {
+  const W = burnSvg.clientWidth, H = burnSvg.clientHeight
+  if (!W || !H || !live) return
+  const b = live.burn, five = live.limits?.find(l => l.kind === 'five_hour')
+  const m = { l: 40, r: 16, t: 14, b: 28 }, iw = W - m.l - m.r, ih = H - m.t - m.b
+  if (!b?.points?.length) { burnSvg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">This fills in as Claude replies.</text>`; return }
+  const end = Date.parse(b.resetsAt), start = end - 5 * HOUR, now = Math.min(Date.now(), end)
+  const x = t => m.l + Math.max(0, Math.min(1, (t - start) / (5 * HOUR))) * iw, y = p => m.t + ih - Math.min(100, p) / 100 * ih
+  const pts = [{ t: start, pct: 0 }, ...b.points.filter(p => p.t >= start)]
+  if (five?.resetsAt === b.resetsAt) pts.push({ t: now, pct: five.percentUsed })
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.pct).toFixed(1)}`).join('')
+  const last = pts[pts.length - 1]
+  const grid = [0, 50, 100].map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`).join('')
+  const ticks = [0, 1, 2, 3, 4, 5].filter(h => W >= 520 || h % 2 === 0 || h === 5).map(h => `<text x="${x(start + h * HOUR)}" y="${H - 8}" text-anchor="middle">${clock(start + h * HOUR)}</text>`).join('')
+  burnSvg.innerHTML = `${grid}${ticks}<line x1="${x(start)}" y1="${y(0)}" x2="${x(end)}" y2="${y(100)}" stroke="var(--mute)" stroke-dasharray="5 5"/>
+    <line x1="${x(now)}" x2="${x(now)}" y1="${m.t}" y2="${m.t + ih}" stroke="var(--line)"/>
+    <path d="${path}" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linejoin="round"/><circle cx="${x(last.t)}" cy="${y(last.pct)}" r="5" fill="var(--acc)"/>
+    <text x="${Math.min(x(last.t) + 8, W - m.r - 70)}" y="${y(last.pct) - 8}" style="fill:var(--ink)">you, ${last.pct}%</text>`
+}
+const burnRo = new ResizeObserver(drawBurn); burnRo.observe(burnSvg)
+
+// ---------- where your use went ----------
+function periodStart() {
+  const now = Date.now()
+  if (period === 'window') { const f = pace(live?.limits?.find(l => l.kind === 'five_hour'), now); return f ? f.start : now - 5 * HOUR }
+  if (period === 'today') return new Date(new Date().toDateString()).getTime()
+  return now - (period === '7d' ? 7 : 30) * DAY
+}
+const periodName = () => ({ window: 'in this 5-hour window', today: 'today', '7d': 'in the last 7 days', '30d': 'in the last 30 days' })[period]
+function activeTime(evts) { let ms = 0; for (let i = 1; i < evts.length; i++) { const g = evts[i].t - evts[i - 1].t; if (g < 10 * MIN) ms += g } return ms + evts.length * 0.3 * MIN }
+
+function fillScopeSelect() {
+  const sel = $('scope'), cur = scope, recent = sessions.filter(s => s.last >= Date.now() - 30 * DAY)
+  const byProject = new Map(); for (const s of recent) byProject.set(s.project, (byProject.get(s.project) || 0) + 1)
+  let html = '<option value="all">Everything</option><optgroup label="Projects">'
+  html += [...byProject.entries()].sort((a, b) => b[1] - a[1]).map(([p, n]) => `<option value="p:${esc(p)}">${esc(p)} (${n} session${n > 1 ? 's' : ''})</option>`).join('')
+  html += '</optgroup><optgroup label="Recent sessions">'
+  html += recent.slice(0, 60).map(s => `<option value="s:${esc(s.id)}">${esc(s.title.slice(0, 55))} · ${esc(s.project)}</option>`).join('')
+  sel.innerHTML = html + '</optgroup>'
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : 'all'
+  scope = sel.value
+}
+
+function rowItem(name, value, detail, frac, onClick) {
+  const b = document.createElement(onClick ? 'button' : 'div'); b.className = 'row'
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = name; n.title = name
+  const v = document.createElement('span'); v.className = 'v'; v.textContent = value
+  b.append(n, v)
+  if (detail) { const d = document.createElement('span'); d.className = 'd'; d.textContent = detail; b.append(d) }
+  const k = document.createElement('i'); k.className = 'k'; k.style.width = Math.max(1, frac * 100) + '%'; b.append(k)
+  if (onClick) b.onclick = onClick
+  return b
+}
+function pick(v) { scope = v; $('scope').value = v; renderUse() }
+
+function renderUse() {
+  const from = periodStart(), now = Date.now()
+  const pool = scope === 'all' ? sessions : scope.startsWith('p:') ? sessions.filter(s => s.project === scope.slice(2)) : sessions.filter(s => s.id === scope.slice(2))
+  const parts = pool.map(s => ({ s, ev: s.events.filter(e => e.t >= from && e.t <= now) })).filter(p => p.ev.length)
+  const evts = parts.flatMap(p => p.ev).sort((a, b) => a.t - b.t)
+  const tokens = evts.reduce((a, e) => a + tot(e), 0), written = evts.reduce((a, e) => a + e.o, 0)
+  const session = scope.startsWith('s:') ? pool[0] : null
+  const project = scope.startsWith('p:') ? scope.slice(2) : session?.project ?? null
+
+  const crumb = $('crumb'); crumb.replaceChildren()
+  const link = (label, v) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => pick(v); crumb.append(b) }
+  if (scope !== 'all') { link('Everything', 'all'); crumb.append(' › '); if (session) { link(project, 'p:' + project); crumb.append(' › ', session.title.slice(0, 60)) } else crumb.append(project) }
+
+  const who = session ? `In the session "${session.title.slice(0, 70)}"` : project ? `In ${project === 'No folder' ? 'sessions with no folder' : project}` : 'Across all your sessions'
+  const five = pace(live?.limits?.find(l => l.kind === 'five_hour'), now)
+  let share = ''
+  if (five && period === 'window' && scope !== 'all') {
+    const all = sessions.reduce((a, s) => a + s.events.filter(e => e.t >= five.start && e.t <= now).reduce((b, e) => b + tot(e), 0), 0)
+    if (all) share = ` That's roughly <b>${Math.round(tokens / all * five.used)}%</b> of your 5-hour allowance (${Math.round(tokens / all * 100)}% of this window's work).`
+  }
+  $('scopeSay').innerHTML = evts.length ? `${esc(who)}, Claude replied <b>${evts.length} times</b> ${periodName()}, over about <b>${dur(activeTime(evts))}</b> of active work.${share}` : `${esc(who)}, nothing ${periodName()}.`
+  const nSess = new Set(parts.map(p => p.s.id)).size
+  $('figs').innerHTML = [
+    ['Replies', evts.length, 'answers from Claude'],
+    ['Active time', evts.length ? dur(activeTime(evts)) : '0 min', 'gaps under 10 min joined'],
+    session ? ['Started', when(session.first), `last reply ${when(session.last)}`] : ['Sessions', nSess, 'with replies in this period'],
+    ['Tokens', num(tokens), `${num(written)} output tokens`],
+  ].map(([k, v, d]) => `<div><span class="mute">${esc(k)}</span><strong>${esc(v)}</strong><span class="mute">${esc(d)}</span></div>`).join('')
+
+  const byHour = period === 'window' || period === 'today'
+  const step = byHour ? HOUR : DAY, n = period === 'window' ? 5 : period === 'today' ? 24 : period === '7d' ? 7 : 30
+  const base = byHour ? from : new Date(new Date(now - (n - 1) * DAY).toDateString()).getTime()
+  const buckets = Array(n).fill(0)
+  for (const e of evts) { const i = Math.floor((e.t - base) / step); if (i >= 0 && i < n) buckets[i]++ }
+  const max = Math.max(1, ...buckets)
+  set('histTitle', byHour ? 'Replies by hour' : 'Replies by day')
+  $('hist').innerHTML = buckets.map(v => `<i style="height:${v / max * 100}%" title="${v} replies"></i>`).join('')
+  const lab = i => byHour ? clock(base + i * step) : new Date(base + i * step).toLocaleDateString([], { month: 'short', day: 'numeric' })
+  $('axis').innerHTML = `<span>${esc(lab(0))}</span><span>${esc(lab(Math.floor(n / 2)))}</span><span>${esc(lab(n - 1))}</span>`
+
+  // Models by family (Fable, Opus, Sonnet, Haiku), each with its versions.
+  const mEl = $('models'); mEl.replaceChildren()
+  const fams = new Map()
+  for (const e of evts) { const f = familyOf(e.model), x = fams.get(f) || { r: 0, t: 0, v: new Map() }; x.r++; x.t += tot(e); x.v.set(e.model, (x.v.get(e.model) || 0) + 1); fams.set(f, x) }
+  for (const [f, x] of [...fams.entries()].sort((a, b) => b[1].r - a[1].r)) {
+    const versions = [...x.v.entries()].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${m.replace(/^claude-/, '')} ${n}`).join(' · ')
+    mEl.append(rowItem(f, `${x.r} replies`, `${Math.round(x.r / evts.length * 100)}% of replies · ${num(x.t)} tokens · ${versions}`, x.r / evts.length))
+  }
+  if (!fams.size) mEl.innerHTML = '<span class="mute">No replies in this period.</span>'
+
+  const list = $('list'); list.replaceChildren()
+  if (!evts.length) { list.innerHTML = '<span class="mute">Nothing to break down.</span>'; return }
+  if (session) {
+    set('listTitle', 'Which models did the work')
+    const m = new Map(); for (const e of evts) m.set(e.model, (m.get(e.model) || 0) + 1)
+    for (const [k, v] of [...m.entries()].sort((a, b) => b[1] - a[1])) list.append(rowItem(k, `${v} replies`, `${Math.round(v / evts.length * 100)}% of replies`, v / evts.length))
+  } else if (project) {
+    set('listTitle', 'Sessions (click one to look inside)')
+    for (const p of parts.sort((a, b) => b.ev.length - a.ev.length).slice(0, 20)) list.append(rowItem(p.s.title, `${p.ev.length} replies`, `${p.s.starred ? 'starred · ' : ''}${p.s.archived ? 'archived · ' : ''}${p.s.fromDesktop ? 'desktop' : 'terminal'} · last reply ${when(p.s.last)} · ${dur(activeTime(p.ev))} active`, p.ev.length / evts.length, () => pick('s:' + p.s.id)))
+  } else {
+    set('listTitle', 'Projects (click one to look inside)')
+    const m = new Map(); for (const p of parts) { const x = m.get(p.s.project) || { r: 0, n: 0 }; x.r += p.ev.length; x.n++; m.set(p.s.project, x) }
+    for (const [k, x] of [...m.entries()].sort((a, b) => b[1].r - a[1].r).slice(0, 15)) list.append(rowItem(k, `${x.r} replies`, `${x.n} session${x.n > 1 ? 's' : ''} · ${Math.round(x.r / evts.length * 100)}% of your replies`, x.r / evts.length, () => pick('p:' + k)))
+  }
+}
+
+for (const b of document.querySelectorAll('#period button')) b.onclick = () => {
+  period = b.dataset.p; for (const o of document.querySelectorAll('#period button')) o.setAttribute('aria-pressed', o === b); renderUse()
+}
+$('scope').onchange = e => pick(e.target.value)
+
+// ---------- tray, notifications, guard ----------
+function trayIcon(p) {
+  const c = document.createElement('canvas'); c.width = c.height = 64
+  const g = c.getContext('2d'), col = p ? { ok: '#16a34a', warn: '#eab308', bad: '#dc2626' }[p.status] : '#8a8a8a'
+  g.lineWidth = 10; g.strokeStyle = '#d0d0d0'; g.beginPath(); g.arc(32, 32, 24, 0, 2 * Math.PI); g.stroke()
+  g.strokeStyle = col; g.beginPath(); g.arc(32, 32, 24, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(100, p?.used ?? 0) / 100); g.stroke()
+  return c.toDataURL('image/png')
+}
+function appIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')
+  g.fillStyle = '#005fb8'; g.beginPath(); g.roundRect(0, 0, 256, 256, 48); g.fill()
+  g.lineWidth = 26; g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.arc(128, 136, 76, Math.PI * .8, Math.PI * 2.2); g.stroke()
+  g.strokeStyle = '#fff'; g.beginPath(); g.arc(128, 136, 76, Math.PI * .8, Math.PI * 1.6); g.stroke()
+  g.lineWidth = 10; g.beginPath(); g.moveTo(128, 136); g.lineTo(128 + 58 * Math.cos(Math.PI * 1.45), 136 + 58 * Math.sin(Math.PI * 1.45)); g.stroke()
+  return c.toDataURL('image/png')
+}
+let trayOk = true, lastNotified = ''
+function updateTray() {
+  if (!desktop?.tray || !trayOk || sample) return
+  const p = pace(live.limits?.find(l => l.kind === 'five_hour'), Date.now())
+  const tip = p ? `${Math.round(p.used)}% of 5-hour allowance · ${p.status === 'ok' ? 'on track' : p.status === 'warn' ? 'too fast' : 'used up'} · refills ${clock(p.reset)}` : 'No reading yet'
+  desktop.tray.set({ icon: trayIcon(p), iconIsTemplate: false, title: p ? `${Math.round(p.used)}%` : 'Pacer', toolTip: tip.slice(0, 100),
+    menu: [{ label: tip, enabled: false }, { type: 'separator' }, { label: 'Pace guard', type: 'checkbox', checked: live.guard !== false, click: () => setGuard(live.guard === false) }] }).catch(() => { trayOk = false })
+  if (p && p.status !== 'ok' && desktop.notification) {
+    const key = `${p.reset}:${p.status}`
+    if (key !== lastNotified) { lastNotified = key; desktop.notification.show({ body: p.status === 'bad' ? `Your 5-hour allowance is used up. It refills at ${clock(p.reset)}.` : `You're using your 5-hour allowance too fast. Keep to about ${p.perHour.toFixed(0)}% an hour to last until ${clock(p.reset)}.` }).catch(() => {}) }
+  }
+}
+
+async function setGuard(on) {
+  live.guard = on; $('guard').checked = on; renderNow(); updateTray()
+  if (desktop?.fs && !sample) {
+    await desktop.fs.mkdir('~/.claude/limit-pacer', { recursive: true }).catch(() => {})
+    await desktop.fs.writeFile('~/.claude/limit-pacer/control.json', JSON.stringify({ guard: on, at: Date.now() }), 'utf8').catch(e => set('sub', `Couldn't save the guard switch: ${e.message}`))
+  }
+}
+$('guard').addEventListener('change', e => setGuard(e.target.checked))
+
+function renderAll() {
+  const age = Date.now() - live.updatedAt
+  set('sub', sample ? 'Showing sample figures. Install the app to see yours.' : live.limits?.length ? `Allowance last read ${dur(age)} ago${age > 15 * MIN ? ' (it updates while a Claude Code session with the mod is open)' : ''}` : 'No allowance reading yet: it comes from a Claude Code session with the limit-pacer mod.')
+  $('guard').checked = live.guard !== false
+  renderNow(); renderUse(); updateTray()
+}
+
+async function loadLive() {
+  try { live = JSON.parse(await desktop.fs.readFile('~/.claude/limit-pacer/live.json', 'utf8')); sample = false }
+  catch (e) { if (!e.message.startsWith('ENOENT')) set('sub', `Can't read the mod's file: ${e.message}`) }
+}
+
+async function start() {
+  desktop = (await window.claude?.use?.('desktop')) ?? null
+  if (!desktop?.fs) {
+    const gate = $('gate'), state = await desktop?.install?.state()
+    const btn = document.createElement('button'); btn.className = 'primary'
+    const offer = s => {
+      if (s === 'opened' || s === 'cancelled') return
+      const open = s === 'installed' && desktop.install.open
+      const msg = Object.assign(document.createElement('p'), { textContent: 'Your live figures and the tray icon appear in the Windows app. Below are sample figures.' })
+      if (open || s === 'available') { btn.textContent = open ? 'Open app' : 'Install as app'; btn.onclick = () => desktop.install[open ? 'open' : 'request']().then(offer, console.error); gate.replaceChildren(msg, btn) }
+      else gate.replaceChildren(msg)
+      gate.hidden = false
+    }
+    offer(state); return
+  }
+  desktop.app.dock.setIcon(appIcon()).catch(() => {})
+  desktop.window.setOptions({ width: 1040, height: 860, minWidth: 380, minHeight: 500 }).catch(() => {})
+  home = (await desktop.os.homedir().catch(() => '')).replace(/\\/g, '/')
+  set('sub', 'Reading your Claude Code history…')
+  live = null; sessions = []
+  await loadLive()
+  if (!live) live = { updatedAt: Date.now(), guard: true, limits: [], burn: null }
+  sample = false; planHistory = []
+  await readPlanHistory(); await readDesktopRecords(); await scanLogs(); fillScopeSelect(); renderAll()
+  setInterval(async () => { await loadLive(); await readPlanHistory(); renderAll() }, 15000)
+  setInterval(async () => { await readDesktopRecords(); await scanLogs(); fillScopeSelect(); renderUse() }, 2 * MIN)
+}
+
+live = makeSample(); sample = true; fillScopeSelect(); renderAll()
+start().catch(e => set('sub', e.message))
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "claude-code-pacer",
+  "owner": { "name": "Felix1Catus", "url": "https://github.com/Felix1Catus" },
+  "metadata": { "description": "Limit Pacer: keep your Claude Code usage limits lasting until they refill." },
+  "plugins": [
+    {
+      "name": "limit-pacer",
+      "source": "./",
+      "description": "Paces your Claude Code 5-hour and weekly usage limits so they last until they refill."
+    }
+  ]
+}
