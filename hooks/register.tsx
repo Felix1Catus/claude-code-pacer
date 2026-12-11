@@ -187,7 +187,7 @@ function statusLine(list: Limit[], starts: Record<string, DayStart>, now: number
       parts.push(`${p.win.short} ${p.used}%${s ? ` · today ${round1(s.usedToday)}/${round1(s.share)}%` : ''}`)
     }
   }
-  return parts.length ? parts.join('  │  ') : undefined
+  return parts.length ? parts.join('  │  ') : 'Limit pacer · limits show after Claude\'s first reply'
 }
 
 // ---------- alerts ----------
@@ -468,6 +468,28 @@ async function mirrorDesktop($: EngineInterface) {
   if (history) await $.fs.write(`${dir}/desktop-usage-history.json`, history).catch(() => undefined)
 }
 
+// The latest reading any session saved, for a new session that hasn't had a reply yet.
+async function savedLimits($: EngineInterface): Promise<Limit[]> {
+  const dir = await liveDir($)
+  if (!dir) return []
+  try {
+    const saved = JSON.parse((await $.fs.read(`${dir}/live.json`).catch(() => '')) || '{}')
+    const now = await $.clock.now()
+    const list: Limit[] = Array.isArray(saved?.limits) ? saved.limits : []
+    return list.filter(l => typeof l?.kind === 'string' && typeof l?.percentUsed === 'number' && (!l.resetsAt || Date.parse(l.resetsAt) > now))
+  } catch {
+    return []
+  }
+}
+
+// The side pane opens in every session. One the person closes by hand stays closed in that session.
+let isPaneClosedByPerson = false
+
+function openPane($: EngineInterface) {
+  if (isPaneClosedByPerson) return
+  void $.ui.open({ id: PANE, title: TITLE }).catch(() => undefined)
+}
+
 function toLimits(raw: readonly { kind: string; percentUsed: number; resetsAt?: string }[]): Limit[] {
   return raw.map(r => ({ kind: r.kind, percentUsed: r.percentUsed, resetsAt: r.resetsAt }))
 }
@@ -484,7 +506,8 @@ export const register: Register = on => {
     const savedDays = await $.store.get('dayStart').catch(() => undefined)
     if (savedDays && typeof savedDays === 'object') await update($, dayStart, d => ({ ...(savedDays as Record<string, DayStart>), ...d }))
     const usage = await $.session.usage()
-    await refresh($, toLimits(usage.rateLimits))
+    const fresh = toLimits(usage.rateLimits)
+    await refresh($, fresh.length ? fresh : await savedLimits($))
     $.clock.every(MIN, () => void refresh($))
     $.clock.every(10 * MIN, () => {
       void scanUsage($).catch(() => undefined)
@@ -492,7 +515,18 @@ export const register: Register = on => {
     })
     void scanUsage($).catch(() => undefined)
     void mirrorDesktop($).catch(() => undefined)
-    void $.ui.open({ id: PANE, title: TITLE })
+    openPane($)
+    return next(e)
+  })
+
+  // A desktop window or phone that joins later gets the pane too.
+  on('session.attach', async ($, e, next) => {
+    openPane($)
+    return next(e)
+  })
+
+  on('ui.close', async ($, e, next) => {
+    if (e.id === PANE && e.origin.kind === 'person') isPaneClosedByPerson = true
     return next(e)
   })
 
@@ -530,6 +564,7 @@ export const register: Register = on => {
       await $.process.run(argv).catch(() => undefined)
       return { text: `Opening the dashboard in your browser: ${DASHBOARD_URL}  (Edge or Chrome; pick your .claude folder once and it shows your own figures).` }
     }
+    isPaneClosedByPerson = false
     await $.ui.open({ id: PANE, title: TITLE })
     void scanUsage($).catch(() => undefined)
     return { text: 'Limit pacer opened. /pacer dashboard opens the full dashboard; /pacer guard on|off switches the guard; /pacer band on|off shows or hides the row above the prompt.' }
@@ -553,8 +588,14 @@ export const register: Register = on => {
     const now = (await read($, clock)) || (await $.clock.now())
     const starts = await read($, dayStart)
     const paces = list.map(l => pace(l, now)).filter((p): p is Pace => !!p)
-    if (!paces.length) return next(e)
     const { Box, Text } = $.ui.resolve(e)
+    if (!paces.length) {
+      return (
+        <Box>
+          <Text dimColor>Limit pacer · limits show after Claude's first reply · /pacer for details</Text>
+        </Box>
+      )
+    }
     const hold = (await read($, guard)) ? holdFor(list, starts, now) : undefined
     return (
       <Box flexWrap="wrap">
